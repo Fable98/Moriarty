@@ -39,3 +39,39 @@ jobs:
       - name: Build and test mock-services
         working-directory: mock-services
         run: ./mvnw -B verify
+
+  deploy-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Docker Compose config
+        run: docker compose -f deploy/docker-compose.yml config -q
+
+      - name: Validate Prometheus config and alert rules
+        run: |
+          docker run --rm --entrypoint /bin/sh \
+            -v "$PWD/deploy/prometheus:/etc/prometheus:ro" \
+            prom/prometheus:v3.16.0 \
+            -c 'promtool check config /etc/prometheus/prometheus.yml && promtool check rules /etc/prometheus/rules/*.yml && promtool test rules /etc/prometheus/tests/*.yml'
+
+      - name: Validate Alertmanager config
+        run: |
+          docker run --rm --entrypoint /bin/amtool \
+            -v "$PWD/deploy/alertmanager:/etc/alertmanager:ro" \
+            prom/alertmanager:v0.35.1 \
+            check-config /etc/alertmanager/alertmanager.yml
+
+      - name: Validate OpenTelemetry Collector config
+        run: |
+          docker run --rm \
+            -v "$PWD/deploy/otel-collector:/etc/otelcol:ro" \
+            otel/opentelemetry-collector:0.166.0 \
+            validate --config=/etc/otelcol/otel-collector-config.yml
+
+      - name: Validate Loki config
+        run: |
+          docker run --rm \
+            -v "$PWD/deploy/loki:/etc/loki:ro" \
+            grafana/loki:3.7.10 \
+            -config.file=/etc/loki/loki-config.yml -verify-config

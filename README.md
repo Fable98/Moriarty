@@ -24,8 +24,8 @@ rollback require human approval and are never executed automatically.
 - Slack approval buttons for risky actions, with signed-request verification. A decision is
   recorded, never executed.
 - Report feedback (helpful or unhelpful) and re-investigation that keeps earlier report versions.
-- Self-observability: OpenTelemetry spans for investigations, tool calls and LLM calls, Micrometer
-  metrics, and a provisioned Grafana dashboard.
+- Self-observability: OpenTelemetry spans and OTLP logs for investigations, tool calls and LLM
+  calls, Micrometer metrics, and provisioned Grafana dashboards (`Investigator` and `Service Golden Signals`).
 - Mock mode with built-in failure scenarios (`payment-gateway`, `bad-deploy`,
   `db-pool-exhaustion`, `noisy-neighbour`), so it runs without any backend.
 
@@ -149,15 +149,17 @@ provider slow:
 curl -X POST "http://localhost:8083/inject/slow?enabled=true&ms=5000"
 ```
 
-Within a few minutes the `HighErrorRate` rule fires and Alertmanager posts the alert to the
-investigator. See [mock-services/README.md](mock-services/README.md) for the full sequence and
-options. Turn the fault off with `enabled=false` and stop with `docker compose -f
+Within a few minutes `HighLatency` or `HighErrorRate` fires and Alertmanager posts the alert to the
+investigator (`HighLatency` is inhibited while `HighErrorRate` fires for the same service;
+investigator self-monitoring alerts route to the `humans` receiver without starting
+self-investigations). See [mock-services/README.md](mock-services/README.md) for the full sequence
+and options. Turn the fault off with `enabled=false` and stop with `docker compose -f
 deploy/docker-compose.yml down`.
 
 | URL | Service |
 |-----|---------|
 | <http://localhost:8080/incidents> | Investigator web UI |
-| <http://localhost:3000> | Grafana (anonymous access, investigator dashboard) |
+| <http://localhost:3000> | Grafana (anonymous access, `Investigator` and `Service Golden Signals` dashboards) |
 | <http://localhost:9090> | Prometheus |
 | <http://localhost:9093> | Alertmanager |
 
@@ -214,8 +216,9 @@ Limits such as the tool-call budget, the token budget and rate limits are in
 
 - **Read-only tools.** The model can only call the five query tools; nothing it calls changes a
   system.
-- **Scope checks.** `ToolGuard` allows only known services, clamps time ranges to the
-  investigation window, and limits query length, lookback and result size.
+- **Scope checks.** `ToolGuard` allows only known services, scopes every PromQL selector to the
+  requested `service` without `offset`/`@` time shifts, clamps time ranges to the investigation
+  window, and limits query length, lookback and result size.
 - **Budgets.** Each investigation has a tool-call limit (15), a timeout (3 minutes) and a token
   budget (200,000 tokens). Tool calls past the limit are refused; the timeout or an exhausted token
   budget ends the investigation as `INCONCLUSIVE`. Tool calls per backend and investigations per
@@ -240,7 +243,8 @@ cd investigator
 
 Integration tests tagged `containers` use Testcontainers (PostgreSQL, Redis, Prometheus) and need
 a running Docker daemon. The mock services have their own build: `cd mock-services` and
-`./mvnw verify`. CI runs both builds on every push and pull request.
+`./mvnw verify`. CI runs both builds and validates the `deploy/` Compose, Prometheus, Alertmanager,
+OpenTelemetry Collector and Loki configurations on every push and pull request.
 
 ## Project layout
 

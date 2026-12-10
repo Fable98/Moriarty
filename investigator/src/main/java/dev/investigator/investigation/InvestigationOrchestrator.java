@@ -27,6 +27,8 @@ import dev.investigator.store.IncidentRepository;
 import dev.investigator.store.InvestigationRepository;
 import dev.investigator.store.ReportRepository;
 import io.micrometer.observation.Observation;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanContext;
 import jakarta.annotation.PreDestroy;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -298,6 +300,11 @@ public class InvestigationOrchestrator {
             Observation observation = observability.investigation(incidentId, incidents.find(incidentId).orElse(null))
                     .start();
             try (Observation.Scope scope = observation.openScope()) {
+                SpanContext spanContext = Span.current().getSpanContext();
+                if (spanContext.isValid()) {
+                    ctx.setTraceId(spanContext.getTraceId());
+                    putMdc(ctx);
+                }
                 AtomicBoolean concluded = new AtomicBoolean();
                 Outcome outcome;
                 try {
@@ -508,6 +515,7 @@ public class InvestigationOrchestrator {
 
     /** Evidence-only {@code INCONCLUSIVE} report naming the Token_Budget as the reason (Req 6.5). */
     private Outcome tokenBudgetOutcome(InvestigationContext ctx, List<String> details) {
+        metrics.tokenBudgetExhausted();
         log.warn("token budget reached; ending the investigation incident_id={} llm_tokens={} budget={}",
                 ctx.incidentId(), ctx.llmTokens(), ctx.maxLlmTokens());
         return fallbackOutcome(ctx.incidentId(), InvestigationStatus.INCONCLUSIVE,

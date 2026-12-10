@@ -286,6 +286,19 @@ class ObservabilityToolsSmokeTest {
     }
 
     @Test
+    void getMetricRejectsCrossServiceAndOffsetQueriesWithoutCallingClient() throws Exception {
+        JsonNode crossService = mapper.readTree(tools.getMetric(incidentId, "checkout-api",
+                "sum(rate(http_server_requests_seconds_count{service=\"payment-gateway\"}[5m]))", START, END));
+        assertThat(crossService.get("error").asText()).isEqualTo(PromqlScopeValidator.UNSCOPED_ERROR);
+
+        JsonNode offsetQuery = mapper.readTree(tools.getMetric(incidentId, "checkout-api",
+                "sum(rate(http_server_requests_seconds_count{service=\"checkout-api\"}[5m] offset 7d))", START, END));
+        assertThat(offsetQuery.get("error").asText()).isEqualTo(PromqlScopeValidator.TIME_MODIFIER_ERROR);
+
+        assertThat(repository.findByIncident(incidentId)).isEmpty();
+    }
+
+    @Test
     void unknownInvestigationIsRejected() throws Exception {
         JsonNode json = mapper.readTree(tools.getRecentChanges("inc-000000000000", "checkout-api", 24));
 

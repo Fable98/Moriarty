@@ -1,0 +1,51 @@
+# Self-monitoring alert rules for the investigator service (Phase 1 Step 8).
+# Routed to the humans receiver in Alertmanager so investigator failures never trigger self-investigations.
+groups:
+  - name: investigator
+    rules:
+      - alert: InvestigatorLlmFailures
+        expr: |
+          sum(increase(llm_chat_seconds_count{job="investigator", status="error"}[5m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+          component: investigator
+        annotations:
+          summary: "Investigator LLM calls are failing"
+          description: "Investigator recorded {{ $value }} failed LLM chat call(s) in the last 5 minutes."
+          dashboard_url: "http://localhost:3000/d/investigator"
+
+      - alert: InvestigatorToolErrors
+        expr: |
+          sum by (tool) (increase(investigator_tool_calls_total{job="investigator", status="error"}[5m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+          component: investigator
+        annotations:
+          summary: "Investigator tool {{ $labels.tool }} is failing"
+          description: "Investigator recorded {{ $value }} integration error(s) for tool {{ $labels.tool }} in the last 5 minutes."
+          dashboard_url: "http://localhost:3000/d/investigator"
+
+      - alert: InvestigatorTokenBudgetExhausted
+        expr: |
+          increase(investigator_token_budget_exhausted_total{job="investigator"}[15m]) > 0
+        labels:
+          severity: warning
+          component: investigator
+        annotations:
+          summary: "Investigator hit the LLM token budget"
+          description: "Investigator ended {{ $value }} investigation(s) as INCONCLUSIVE due to token budget exhaustion."
+          dashboard_url: "http://localhost:3000/d/investigator"
+
+      - alert: InvestigatorDown
+        expr: |
+          up{job="investigator"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: investigator
+        annotations:
+          summary: "Investigator service is down"
+          description: "Prometheus cannot scrape investigator ({{ $labels.instance }}) for 1 minute."
+          dashboard_url: "http://localhost:3000/d/investigator"

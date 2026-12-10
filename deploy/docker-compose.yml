@@ -158,10 +158,12 @@ services:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=2d
+      - --web.enable-remote-write-receiver
       # Alert generatorURLs (Incident dashboard links) then open from the host browser.
       - --web.external-url=http://localhost:9090
     volumes:
       - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
     ports:
       - "9090:9090"
     networks: [investigator-net]
@@ -183,9 +185,16 @@ services:
       - --storage.path=/alertmanager
     volumes:
       - ./alertmanager:/etc/alertmanager:ro
+      - alertmanager-data:/alertmanager
     ports:
       - "9093:9093"
     networks: [investigator-net]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9093/-/ready"]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
     deploy:
       resources:
         limits:
@@ -196,6 +205,7 @@ services:
     command: ["-config.file=/etc/loki/loki-config.yml"]
     volumes:
       - ./loki:/etc/loki:ro
+      - loki-data:/loki
     ports:
       - "3100:3100"
     networks: [investigator-net]
@@ -216,6 +226,7 @@ services:
     command: ["-config.file=/etc/tempo/tempo.yml"]
     volumes:
       - ./tempo:/etc/tempo:ro
+      - tempo-data:/var/tempo
     ports:
       - "3200:3200"
     networks: [investigator-net]
@@ -242,9 +253,16 @@ services:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       # Dashboard JSON loaded by provisioning/dashboards/dashboards.yml (CP-71).
       - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
     ports:
       - "3000:3000"
     networks: [investigator-net]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
     depends_on:
       prometheus:
         condition: service_started
@@ -314,3 +332,8 @@ services:
 
 volumes:
   postgres-data:
+  prometheus-data:
+  alertmanager-data:
+  loki-data:
+  tempo-data:
+  grafana-data:

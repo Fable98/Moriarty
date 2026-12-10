@@ -19,6 +19,13 @@ datasources:
     access: proxy
     url: http://loki:3100
     editable: false
+    jsonData:
+      derivedFields:
+        - name: TraceID
+          datasourceUid: tempo
+          matcherType: label
+          matcherRegex: trace_id
+          url: "$${__value.raw}"
 
   - name: Tempo
     type: tempo
@@ -31,6 +38,9 @@ datasources:
         datasourceUid: prometheus
       tracesToLogsV2:
         datasourceUid: loki
-        filterByTraceID: true
+        filterByTraceID: false
+        filterBySpanID: false
+        customQuery: true
+        query: '{service_name=~".+"} | trace_id="$${__trace.traceId}"'
         spanStartTimeShift: "-5m"
         spanEndTimeShift: "5m"

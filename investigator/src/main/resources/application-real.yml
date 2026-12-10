@@ -6,6 +6,9 @@ management:
     tracing:
       # Investigator spans over OTLP/HTTP to the Compose otel-collector, which forwards them to Tempo (CP-69).
       endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://otel-collector:4318/v1/traces}
+    logging:
+      # Investigator logs over OTLP/HTTP to the Compose otel-collector, which forwards them to Loki.
+      endpoint: ${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:http://otel-collector:4318/v1/logs}
 investigator:
   integrations:
     metrics:
