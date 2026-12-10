@@ -122,14 +122,15 @@ public class ObservabilityTools {
     }
 
     @Tool("Query a metric time series for one service. start/end are ISO-8601 instants, e.g. 2026-11-23T14:00:00Z."
-            + " The PromQL query must return a single series: aggregate with sum(...), e.g."
+            + " Every metric selector in promql must include service=\"<service>\" matching the service argument;"
+            + " offset and @ modifiers are rejected. The PromQL query must return a single series: aggregate with sum(...), e.g."
             + " sum(rate(http_server_requests_seconds_count{service=\"checkout-api\",status=~\"5..\"}[5m]))"
             + " / sum(rate(http_server_requests_seconds_count{service=\"checkout-api\"}[5m])).")
     public String getMetric(@ToolMemoryId String incidentId, @P("service") String service,
             @P("PromQL query") String promql, @P("start") String start, @P("end") String end) {
         return invoke("getMetric", incidentId, args("service", service, "promql", promql, "start", start, "end", end), ctx -> {
             String svc = guard.requireAllowedService(service);
-            String query = guard.requireQuery(promql);
+            String query = guard.requireScopedPromql(svc, promql);
             TimeRange range = guard.clampToWindow(ctx, start, end);
             Duration step = metricStep(range.span(), limits.minMetricStep(), limits.maxMetricPoints());
             requireRate("metrics");

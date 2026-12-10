@@ -57,7 +57,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 class InvestigationOrchestratorSmokeTest {
 
     private static final Instant DETECTED_AT = Instant.parse("2026-11-23T14:40:00Z");
-    private static final String METRIC_ARGS = "{\"service\":\"checkout-api\",\"promql\":\"up\","
+    private static final String METRIC_ARGS = "{\"service\":\"checkout-api\","
+            + "\"promql\":\"up{service=\\\"checkout-api\\\"}\","
             + "\"start\":\"2026-11-23T14:00:00Z\",\"end\":\"2026-11-23T14:45:00Z\"}";
 
     @Autowired InvestigationOrchestrator orchestrator;

@@ -166,6 +166,54 @@ class ToolGuardTest {
     }
 
     @Test
+    void scopedPromqlAcceptsMatchingServiceAndRejectsCrossServiceOrTimeShift() {
+        String validRatio = "sum(rate(http_server_requests_seconds_count{service=\"checkout-api\",status=~\"5..\"}[5m]))"
+                + " / sum(rate(http_server_requests_seconds_count{service=\"checkout-api\"}[5m]))";
+        assertThat(guard.requireScopedPromql("checkout-api", validRatio)).isEqualTo(validRatio);
+
+        String validQuantile = "histogram_quantile(0.99, sum(rate("
+                + "http_request_duration_seconds_bucket{service=\"payment-gateway\"}[5m])) by (le))";
+        assertThat(guard.requireScopedPromql("payment-gateway", validQuantile)).isEqualTo(validQuantile);
+
+        String validByFirst = "sum by (le) (rate(http_request_duration_seconds_bucket{service=\"checkout-api\"}[1h]))";
+        assertThat(guard.requireScopedPromql("checkout-api", validByFirst)).isEqualTo(validByFirst);
+
+        // Cross-service, regex service, duplicate service, or bare selector must fail.
+        for (String bad : List.of(
+                "up",
+                "sum(rate(http_server_requests_seconds_count[5m]))",
+                "sum(rate(http_server_requests_seconds_count{service=\"payment-gateway\"}[5m]))",
+                "sum(rate(http_server_requests_seconds_count{service=\"checkout-api\"}[5m]))"
+                        + " / sum(rate(http_server_requests_seconds_count{service=\"payment-gateway\"}[5m]))",
+                "sum(rate(http_server_requests_seconds_count{service=~\"checkout-api\"}[5m]))",
+                "sum(rate(http_server_requests_seconds_count{service!=\"payment-gateway\"}[5m]))",
+                "sum(rate(http_server_requests_seconds_count{service=\"checkout-api\",service=\"checkout-api\"}[5m]))",
+                "vector(1)")) {
+            assertRejected(() -> guard.requireScopedPromql("checkout-api", bad),
+                    e -> assertThat(e.error()).isEqualTo(PromqlScopeValidator.UNSCOPED_ERROR));
+        }
+
+        // offset and @ modifiers must fail.
+        for (String timeShifted : List.of(
+                "sum(rate(http_server_requests_seconds_count{service=\"checkout-api\"}[5m] offset 7d))",
+                "up{service=\"checkout-api\"} offset 1h",
+                "sum(rate(http_server_requests_seconds_count{service=\"checkout-api\"}[5m] @ 1700000000))",
+                "up{service=\"checkout-api\"} @ start()")) {
+            assertRejected(() -> guard.requireScopedPromql("checkout-api", timeShifted),
+                    e -> assertThat(e.error()).isEqualTo(PromqlScopeValidator.TIME_MODIFIER_ERROR));
+        }
+
+        // Over-long ranges (> max-span 6h) must fail.
+        for (String longRange : List.of(
+                "sum(rate(http_server_requests_seconds_count{service=\"checkout-api\"}[7d]))",
+                "sum(rate(http_server_requests_seconds_count{service=\"checkout-api\"}[6h1m]))",
+                "sum(rate(http_server_requests_seconds_count{service=\"checkout-api\"}[24h:1m]))")) {
+            assertRejected(() -> guard.requireScopedPromql("checkout-api", longRange),
+                    e -> assertThat(e.error()).isEqualTo(PromqlScopeValidator.RANGE_TOO_LONG_ERROR));
+        }
+    }
+
+    @Test
     void symptomOf200CharactersIsAcceptedAnd201IsRejected() {
         String max = "s".repeat(200);
         assertThat(guard.requireSymptom(max)).isSameAs(max);
@@ -267,7 +315,8 @@ class ToolGuardTest {
     class WithOrchestrator {
 
         private static final Instant DETECTED_AT = Instant.parse("2026-11-23T14:40:00Z");
-        private static final String METRIC_ARGS = "{\"service\":\"checkout-api\",\"promql\":\"up\","
+        private static final String METRIC_ARGS = "{\"service\":\"checkout-api\","
+                + "\"promql\":\"up{service=\\\"checkout-api\\\"}\","
                 + "\"start\":\"2026-11-23T14:00:00Z\",\"end\":\"2026-11-23T14:45:00Z\"}";
 
         @Autowired InvestigationOrchestrator orchestrator;

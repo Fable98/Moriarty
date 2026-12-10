@@ -27,6 +27,7 @@ public class InvestigatorMetrics {
     public static final String LLM_TOKENS = "investigator.llm.tokens";
     public static final String REPORT_GENERATED = "investigator.report.generated";
     public static final String APPROVAL_WAIT = "investigator.approval.wait";
+    public static final String TOKEN_BUDGET_EXHAUSTED = "investigator.token.budget.exhausted";
 
     /** {@code validation_status}: the first draft passed validation. */
     public static final String REPORT_VALID = "valid";
@@ -59,6 +60,7 @@ public class InvestigatorMetrics {
         }
         List.of(REPORT_VALID, REPORT_CORRECTED, REPORT_FALLBACK).forEach(this::reports);
         approvalWaitTimer();
+        tokenBudgetExhaustedCounter();
     }
 
     /** An investigation reached a terminal status (Req 2.1). */
@@ -89,6 +91,11 @@ public class InvestigatorMetrics {
         approvalWaitTimer().record(wait);
     }
 
+    /** An investigation ended because its LLM token budget was exhausted (Req 6.5). */
+    public void tokenBudgetExhausted() {
+        tokenBudgetExhaustedCounter().increment();
+    }
+
     private Timer investigationTimer(String status) {
         return Timer.builder(INVESTIGATION_DURATION).description("Investigation run time by terminal status")
                 .tag("status", status)
@@ -115,6 +122,12 @@ public class InvestigatorMetrics {
 
     private Timer approvalWaitTimer() {
         return Timer.builder(APPROVAL_WAIT).description("Approval request-to-decision time")
+                .register(registry);
+    }
+
+    private Counter tokenBudgetExhaustedCounter() {
+        return Counter.builder(TOKEN_BUDGET_EXHAUSTED)
+                .description("Investigations stopped because the LLM token budget was reached")
                 .register(registry);
     }
 

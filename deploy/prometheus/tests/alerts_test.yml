@@ -1,0 +1,106 @@
+rule_files:
+  - /etc/prometheus/rules/high-error-rate.yml
+  - /etc/prometheus/rules/investigator-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="mock-services", service="payment-gateway", status="504", uri="/pay"}'
+        values: '0+2x5'
+      - series: 'http_server_requests_seconds_count{job="mock-services", service="payment-gateway", status="200", uri="/pay"}'
+        values: '0+8x5'
+      - series: 'http_server_requests_seconds_bucket{job="mock-services", service="payment-provider", uri="/authorize", le="0.5"}'
+        values: '0+0x5'
+      - series: 'http_server_requests_seconds_bucket{job="mock-services", service="payment-provider", uri="/authorize", le="2.0"}'
+        values: '0+10x5'
+      - series: 'http_server_requests_seconds_bucket{job="mock-services", service="payment-provider", uri="/authorize", le="+Inf"}'
+        values: '0+10x5'
+      - series: 'up{job="mock-services", instance="mock-payment-provider:8080"}'
+        values: '0x5'
+      - series: 'llm_chat_seconds_count{job="investigator", model="gpt-4o-mini", status="error"}'
+        values: '0 0 1 1 1'
+      - series: 'investigator_tool_calls_total{job="investigator", tool="getMetric", status="error"}'
+        values: '0 0 2 2 2'
+      - series: 'investigator_token_budget_exhausted_total{job="investigator"}'
+        values: '0 1 1 1 1'
+      - series: 'up{job="investigator", instance="investigator:8080"}'
+        values: '0x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: payment-gateway
+            exp_annotations:
+              summary: "payment-gateway 5xx error ratio above 5%"
+              description: "20% of payment-gateway requests returned 5xx over the last 2 minutes."
+              dashboard_url: "http://localhost:3000/d/golden-signals?var-service=payment-gateway"
+      - eval_time: 3m
+        alertname: HighLatency
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: payment-provider
+            exp_annotations:
+              summary: "payment-provider p95 latency above 1.5s"
+              description: "payment-provider p95 request duration is 1.925s over the last 2 minutes."
+              dashboard_url: "http://localhost:3000/d/golden-signals?var-service=payment-provider"
+      - eval_time: 2m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: mock-services
+              instance: mock-payment-provider:8080
+              service: payment-provider
+            exp_annotations:
+              summary: "payment-provider target is down"
+              description: "Prometheus has failed to scrape payment-provider (mock-payment-provider:8080) for 1 minute."
+              dashboard_url: "http://localhost:3000/d/golden-signals?var-service=payment-provider"
+      - eval_time: 3m
+        alertname: InvestigatorLlmFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: investigator
+            exp_annotations:
+              summary: "Investigator LLM calls are failing"
+              description: "Investigator recorded 1 failed LLM chat call(s) in the last 5 minutes."
+              dashboard_url: "http://localhost:3000/d/investigator"
+      - eval_time: 3m
+        alertname: InvestigatorToolErrors
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: investigator
+              tool: getMetric
+            exp_annotations:
+              summary: "Investigator tool getMetric is failing"
+              description: "Investigator recorded 2 integration error(s) for tool getMetric in the last 5 minutes."
+              dashboard_url: "http://localhost:3000/d/investigator"
+      - eval_time: 2m
+        alertname: InvestigatorTokenBudgetExhausted
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: investigator
+              job: investigator
+            exp_annotations:
+              summary: "Investigator hit the LLM token budget"
+              description: "Investigator ended 1 investigation(s) as INCONCLUSIVE due to token budget exhaustion."
+              dashboard_url: "http://localhost:3000/d/investigator"
+      - eval_time: 2m
+        alertname: InvestigatorDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: investigator
+              job: investigator
+              instance: investigator:8080
+            exp_annotations:
+              summary: "Investigator service is down"
+              description: "Prometheus cannot scrape investigator (investigator:8080) for 1 minute."
+              dashboard_url: "http://localhost:3000/d/investigator"

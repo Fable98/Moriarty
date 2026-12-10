@@ -1,16 +1,31 @@
 # Alertmanager v0.35 configuration for the local Compose stack.
 # Mounted read-only at /etc/alertmanager.
-# Every alert is posted to the investigator's Alertmanager webhook (plan 2.3, Req 8.1).
-# Short group timings keep the demo fast: the first notification goes out ~5 s after the
-# alert fires, and resolved notifications are sent too (the investigator acknowledges them).
+# Service alerts (HighErrorRate, HighLatency, ServiceDown for the three monitored services) go to
+# the investigator's Alertmanager webhook; investigator self-alerts and unmatched alerts route to
+# the humans receiver (a no-op sink until a human channel such as Slack/email is configured).
 route:
-  receiver: investigator
+  receiver: humans
   group_by: ["alertname", "service"]
   group_wait: 5s
   group_interval: 30s
   repeat_interval: 1h
+  routes:
+    - receiver: investigator
+      matchers:
+        - alertname =~ "HighErrorRate|HighLatency|ServiceDown"
+        - service =~ "checkout-api|payment-gateway|payment-provider"
+
+inhibit_rules:
+  - source_matchers:
+      - alertname = "HighErrorRate"
+    target_matchers:
+      - alertname = "HighLatency"
+    equal: ["service"]
 
 receivers:
+  # Placeholder human receiver: sends nothing externally; alerts remain visible in Alertmanager/Prometheus.
+  - name: humans
+
   - name: investigator
     webhook_configs:
       - url: http://investigator:8080/api/v1/alerts/alertmanager
