@@ -135,6 +135,17 @@ public class ToolGuard {
         return requireText("query", query, limits.maxQueryLength());
     }
 
+    /**
+     * Validates a PromQL query: checks length via {@link #requireQuery}, requires every selector to
+     * carry {@code service="<service>"}, forbids {@code offset}/{@code @} modifiers, and caps range
+     * durations at {@code max-span}.
+     */
+    public String requireScopedPromql(String service, String promql) {
+        String query = requireQuery(promql);
+        PromqlScopeValidator.validate(service, query, limits.maxSpan());
+        return query;
+    }
+
     /** Returns the symptom if it is non-blank and at most {@code max-symptom-length} characters (Req 11.7). */
     public String requireSymptom(String symptom) {
         return requireText("symptom", symptom, limits.maxSymptomLength());

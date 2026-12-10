@@ -4,6 +4,9 @@ import static dev.investigator.testsupport.ScriptedChatModel.finalAnswer;
 import static dev.investigator.testsupport.ScriptedChatModel.toolCall;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import dev.investigator.audit.AuditChatModelListener;
 import dev.investigator.domain.Incident;
 import dev.investigator.domain.IncidentStatus;
@@ -11,6 +14,7 @@ import dev.investigator.domain.InvestigationStatus;
 import dev.investigator.domain.Severity;
 import dev.investigator.investigation.InvestigationObservability;
 import dev.investigator.investigation.InvestigationOrchestrator;
+import dev.investigator.logging.LogFields;
 import dev.investigator.store.IncidentRepository;
 import dev.investigator.store.ReportRepository;
 import dev.investigator.testsupport.InvestigatorSpringBootTest;
@@ -55,7 +59,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 class ObservabilityWiringTest {
 
     private static final Instant DETECTED_AT = Instant.parse("2026-11-23T14:40:00Z");
-    private static final String METRIC_ARGS = "{\"service\":\"checkout-api\",\"promql\":\"up\","
+    private static final String METRIC_ARGS = "{\"service\":\"checkout-api\","
+            + "\"promql\":\"up{service=\\\"checkout-api\\\"}\","
             + "\"start\":\"2026-11-23T14:00:00Z\",\"end\":\"2026-11-23T14:45:00Z\"}";
 
     /** Stopped observation contexts; the handler is added once to the shared context's registry. */
@@ -101,31 +106,48 @@ class ObservabilityWiringTest {
         double validReports = counter(InvestigatorMetrics.REPORT_GENERATED, "validation_status", "valid");
         model.enqueue(toolCall("getMetric", METRIC_ARGS), finalAnswer(draft(incident.id(), alert)));
 
-        orchestrator.start(incident);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        Logger orchestratorLogger = (Logger) org.slf4j.LoggerFactory.getLogger(InvestigationOrchestrator.class);
+        orchestratorLogger.addAppender(appender);
+        try {
+            orchestrator.start(incident);
 
-        Observation.Context investigation = await(() -> STOPPED.stream()
-                .filter(c -> InvestigationObservability.INVESTIGATION.equals(c.getName()))
-                .filter(c -> incident.id().equals(value(c.getHighCardinalityKeyValue("incident.id"))))
-                .findFirst());
-        assertThat(reports.find(incident.id())).get()
-                .satisfies(r -> assertThat(r.status()).isEqualTo(InvestigationStatus.COMPLETED));
-        assertThat(value(investigation.getLowCardinalityKeyValue("service"))).isEqualTo("checkout-api");
-        assertThat(value(investigation.getLowCardinalityKeyValue("severity"))).isEqualTo("CRITICAL");
-        assertThat(value(investigation.getLowCardinalityKeyValue("status"))).isEqualTo("COMPLETED");
-        assertThat(STOPPED).anySatisfy(c -> {
-            assertThat(c.getName()).isEqualTo("tool.getMetric");
-            assertThat(c.getParentObservation()).isNotNull();
-            assertThat(c.getParentObservation().getContextView()).isSameAs(investigation);
-        });
+            Observation.Context investigation = await(() -> STOPPED.stream()
+                    .filter(c -> InvestigationObservability.INVESTIGATION.equals(c.getName()))
+                    .filter(c -> incident.id().equals(value(c.getHighCardinalityKeyValue("incident.id"))))
+                    .findFirst());
+            assertThat(reports.find(incident.id())).get()
+                    .satisfies(r -> assertThat(r.status()).isEqualTo(InvestigationStatus.COMPLETED));
+            assertThat(value(investigation.getLowCardinalityKeyValue("service"))).isEqualTo("checkout-api");
+            assertThat(value(investigation.getLowCardinalityKeyValue("severity"))).isEqualTo("CRITICAL");
+            assertThat(value(investigation.getLowCardinalityKeyValue("status"))).isEqualTo("COMPLETED");
+            assertThat(STOPPED).anySatisfy(c -> {
+                assertThat(c.getName()).isEqualTo("tool.getMetric");
+                assertThat(c.getParentObservation()).isNotNull();
+                assertThat(c.getParentObservation().getContextView()).isSameAs(investigation);
+            });
 
-        assertThat(timerCount(InvestigatorMetrics.INVESTIGATION_DURATION, "status", "COMPLETED"))
-                .isGreaterThanOrEqualTo(investigations + 1);
-        assertThat(counter(InvestigatorMetrics.TOOL_CALLS, "tool", "getMetric", "status", "success"))
-                .isGreaterThanOrEqualTo(toolCalls + 1);
-        assertThat(timerCount(InvestigatorMetrics.TOOL_LATENCY, "tool", "getMetric"))
-                .isGreaterThanOrEqualTo(toolLatency + 1);
-        assertThat(counter(InvestigatorMetrics.REPORT_GENERATED, "validation_status", "valid"))
-                .isGreaterThanOrEqualTo(validReports + 1);
+            assertThat(timerCount(InvestigatorMetrics.INVESTIGATION_DURATION, "status", "COMPLETED"))
+                    .isGreaterThanOrEqualTo(investigations + 1);
+            assertThat(counter(InvestigatorMetrics.TOOL_CALLS, "tool", "getMetric", "status", "success"))
+                    .isGreaterThanOrEqualTo(toolCalls + 1);
+            assertThat(timerCount(InvestigatorMetrics.TOOL_LATENCY, "tool", "getMetric"))
+                    .isGreaterThanOrEqualTo(toolLatency + 1);
+            assertThat(counter(InvestigatorMetrics.REPORT_GENERATED, "validation_status", "valid"))
+                    .isGreaterThanOrEqualTo(validReports + 1);
+            assertThat(meters.find(InvestigatorMetrics.TOKEN_BUDGET_EXHAUSTED).counter()).isNotNull();
+
+            // Logs written inside the investigation scope carry trace_id matching the OTel span's traceId.
+            assertThat(appender.list)
+                    .filteredOn(e -> incident.id().equals(e.getMDCPropertyMap().get(LogFields.INCIDENT_ID))
+                            && e.getMDCPropertyMap().get("traceId") != null)
+                    .isNotEmpty()
+                    .allSatisfy(e -> assertThat(e.getMDCPropertyMap().get(LogFields.TRACE_ID))
+                            .isEqualTo(e.getMDCPropertyMap().get("traceId")));
+        } finally {
+            orchestratorLogger.detachAppender(appender);
+        }
     }
 
     @Test

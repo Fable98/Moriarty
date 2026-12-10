@@ -1,22 +1,43 @@
-# Alert rules for the demo scenario (plan 2.3, Req 8.1).
-# The metric comes from the mock services' /actuator/prometheus scrape (CP-59). Actuator requests
-# (scrapes, health checks) are excluded so they do not dilute the checkout error ratio.
-# The rule's labels carry the service and severity the investigator's Alertmanager normalizer reads.
+# Alert rules for the monitored services (Phase 1 Step 8).
+# Metrics come from the mock services' /actuator/prometheus scrape (CP-59). Actuator requests
+# (scrapes, health checks) are excluded so they do not dilute error ratios or latency percentiles.
 groups:
-  - name: checkout-api
+  - name: services
     rules:
       - alert: HighErrorRate
         expr: |
-          sum(rate(http_server_requests_seconds_count{service="checkout-api", status=~"5..", uri!~"/actuator.*"}[2m]))
+          sum by (service) (rate(http_server_requests_seconds_count{job="mock-services", status=~"5..", uri!~"/actuator.*"}[2m]))
             /
-          sum(rate(http_server_requests_seconds_count{service="checkout-api", uri!~"/actuator.*"}[2m]))
+          sum by (service) (rate(http_server_requests_seconds_count{job="mock-services", uri!~"/actuator.*"}[2m]))
             > 0.05
         for: 1m
         labels:
           severity: critical
-          service: checkout-api
         annotations:
-          summary: "checkout-api 5xx error ratio above 5%"
-          description: "{{ $value | humanizePercentage }} of checkout-api requests returned 5xx over the last 2 minutes."
+          summary: "{{ $labels.service }} 5xx error ratio above 5%"
+          description: "{{ $value | humanizePercentage }} of {{ $labels.service }} requests returned 5xx over the last 2 minutes."
           # Absolute http(s) annotation values become Incident dashboard links.
-          dashboard_url: "http://localhost:3000/explore"
+          dashboard_url: "http://localhost:3000/d/golden-signals?var-service={{ $labels.service }}"
+
+      - alert: HighLatency
+        expr: |
+          histogram_quantile(0.95, sum by (le, service) (rate(http_server_requests_seconds_bucket{job="mock-services", uri!~"/actuator.*"}[2m])))
+            > 1.5
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.service }} p95 latency above 1.5s"
+          description: "{{ $labels.service }} p95 request duration is {{ $value | humanizeDuration }} over the last 2 minutes."
+          dashboard_url: "http://localhost:3000/d/golden-signals?var-service={{ $labels.service }}"
+
+      - alert: ServiceDown
+        expr: |
+          label_replace(up{job="mock-services"} == 0, "service", "$1", "instance", "mock-([^:]+):.*")
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.service }} target is down"
+          description: "Prometheus has failed to scrape {{ $labels.service }} ({{ $labels.instance }}) for 1 minute."
+          dashboard_url: "http://localhost:3000/d/golden-signals?var-service={{ $labels.service }}"

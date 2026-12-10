@@ -37,7 +37,8 @@ class InvestigatorAgentWiringTest {
     private static final String ALERT_EVIDENCE_ID = "ev-" + INCIDENT_ID + "-1";
     private static final String WINDOW_START = "2026-11-23T13:40:00Z";
     private static final String WINDOW_END = "2026-11-23T14:50:00Z";
-    private static final String METRIC_ARGS = "{\"service\":\"checkout-api\",\"promql\":\"up\","
+    private static final String METRIC_ARGS = "{\"service\":\"checkout-api\","
+            + "\"promql\":\"up{service=\\\"checkout-api\\\"}\","
             + "\"start\":\"" + WINDOW_START + "\",\"end\":\"" + WINDOW_END + "\"}";
 
     @Autowired

@@ -29,6 +29,10 @@ management:
       exposure:
         include: health,info,prometheus
   metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        http.client.requests: true
     tags:
       # http_server_requests_seconds_count already carries status and outcome; this adds the service.
       service: ${OTEL_SERVICE_NAME:mock-${mock.role}}

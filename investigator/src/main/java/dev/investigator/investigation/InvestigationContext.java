@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Runtime state of one running investigation (design "Investigation context and window").
@@ -20,6 +21,7 @@ public final class InvestigationContext {
     private final Instant windowEnd;
     private final Instant deadline;
     private final String traceId;
+    private final AtomicReference<String> traceId;
     private final String alertEvidenceId;
     private final Instant anchor;
     private final int budget;
@@ -84,6 +86,7 @@ public final class InvestigationContext {
         this.windowEnd = Objects.requireNonNull(windowEnd, "windowEnd");
         this.deadline = Objects.requireNonNull(deadline, "deadline");
         this.traceId = Objects.requireNonNull(traceId, "traceId");
+        this.traceId = new AtomicReference<>(Objects.requireNonNull(traceId, "traceId"));
         this.alertEvidenceId = Objects.requireNonNull(alertEvidenceId, "alertEvidenceId");
         this.anchor = Objects.requireNonNull(anchor, "anchor");
         if (windowStart.isAfter(windowEnd)) {
@@ -117,6 +120,11 @@ public final class InvestigationContext {
 
     public String traceId() {
         return traceId;
+        return traceId.get();
+    }
+
+    public void setTraceId(String traceId) {
+        this.traceId.set(Objects.requireNonNull(traceId, "traceId"));
     }
 
     public String alertEvidenceId() {
@@ -177,6 +185,7 @@ public final class InvestigationContext {
     public String toString() {
         return "InvestigationContext[incidentId=" + incidentId + ", windowStart=" + windowStart
                 + ", windowEnd=" + windowEnd + ", deadline=" + deadline + ", traceId=" + traceId
+                + ", windowEnd=" + windowEnd + ", deadline=" + deadline + ", traceId=" + traceId.get()
                 + ", anchor=" + anchor + ", scenario=" + scenario + ", budget=" + budget + ", used=" + used.get()
                 + ", budgetExhausted=" + budgetExhausted.get() + ", accepting=" + accepting.get()
                 + ", maxLlmTokens=" + maxLlmTokens + ", llmTokens=" + llmTokens.get() + "]";

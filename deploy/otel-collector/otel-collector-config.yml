@@ -2,6 +2,10 @@
 # Mounted read-only at /etc/otelcol.
 # OTLP in from the mock services; metrics -> Prometheus (scraped on :8889),
 # logs -> Loki (native OTLP endpoint), traces -> Tempo (OTLP gRPC).
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
 receivers:
   otlp:
     protocols:
@@ -32,6 +36,7 @@ exporters:
       insecure: true
 
 service:
+  extensions: [health_check]
   pipelines:
     metrics:
       receivers: [otlp]
